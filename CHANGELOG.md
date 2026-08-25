@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-08-24
+
+### Added
+
+- Background details refresh: short-lived `debtui --refresh-cache` helper
+  paced via `~/.cache/debtui/refresh-state.json`. Installed packages (24h)
+  go first; other packages (7-day) follow under a GitHub-show budget.
+- `--refresh-cache` runs one helper chunk and exits (also used internally).
+
+### Changed
+
+- Startup and **f** no longer block on `deb-get show` for the catalog; the TUI
+  rehydrates JSON when the helper finishes a chunk.
+- **u** marks updates already known from cache and kicks the helper if
+  installed details are still stale (no blocking scan).
+- Version **0.4.0**.
+
 ## [0.3.3] - 2026-08-16
 
 ### Fixed
@@ -99,6 +116,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Basic keyboard navigation and marking workflow (evolved through early commits).
 
 [Unreleased]: https://github.com/scottdd/debtui/compare/main...HEAD
+[0.4.0]: https://github.com/scottdd/debtui/commits/main
 [0.3.3]: https://github.com/scottdd/debtui/commits/main
 [0.3.2]: https://github.com/scottdd/debtui/commits/main
 [0.3.1]: https://github.com/scottdd/debtui/commits/main

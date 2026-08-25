@@ -54,6 +54,7 @@ odin run src
 |----------------|--------------------------------------------------|
 | `--version`    | Print version and exit                           |
 | `--verbose`, `-v` | Enable detailed diagnostic logging (useful when reporting bugs) |
+| `--refresh-cache` | Run one background details-refresh chunk and exit (used internally; safe to invoke from cron) |
 
 Example:
 
@@ -77,8 +78,7 @@ Example:
 |---------|--------------------------------------------------|
 | `Space` | **Toggle mark** — not installed: install (press again to unmark); installed: clear update → remove → clear |
 | `Enter` | Apply all marked install, update, and remove operations |
-| `u`     | Scan installed packages for updates and mark them |
-| `Esc`   | During an update scan: cancel remaining fetches (partial marks kept) |
+| `u`     | Mark known updates from cache (stale details refresh in the background) |
 | `c`     | Clear all pending marks                          |
 
 ### Other
@@ -98,7 +98,7 @@ Example:
   - `[+]` = marked for installation
   - `[-]` = marked for uninstallation
 - **Right pane (top)**: Detailed information about the currently selected package (above the selection row), including Updater, Installed, and Published when known. With **`?`**, help fills the entire right column (details + Recent Operations height).
-- **Recent Operations**: Fixed mid-screen header (hidden while help is open; restored when help is dismissed). While staging: `marked for update/installation/removal: pkg` (list rebuilds on unmark). Passive discovery may show `updates are available. Press u to mark all updates`. During **`u`**: `scanning n of m for updates`. After **Enter**: optional **sudo password** prompt (masked), then apply progress (`updated:`, `installed:`, `removed:`, failures). Other notes (fetch, cooldown) also appear here.
+- **Recent Operations**: Fixed mid-screen header (hidden while help is open; restored when help is dismissed). While staging: `marked for update/installation/removal: pkg` (list rebuilds on unmark). Passive discovery may show `updates are available. Press u to mark all updates`. Background refresh may show `refreshing package details in background`. After **Enter**: optional **sudo password** prompt (masked), then apply progress (`updated:`, `installed:`, `removed:`, failures). Other notes (fetch, cooldown) also appear here.
 - **Status bar**: Key hints only (changes during password entry or quit-with-pending prompt).
 
 ## How It Works
@@ -110,7 +110,7 @@ Example:
 - `deb-get show <pkg list>` — fetches details for the right pane (cached locally for 7 days)
 - On **Enter**: runs `deb-get install ...` (new installs and upgrades) and/or `deb-get remove ...` for all marked packages
 
-After the package list loads (startup or **f**), `debtui` rehydrates fresh disk-cache entries into memory, then fetches at most **5** missing/expired detail entries via `deb-get show` (so startup stays responsive). Gaps load over time: when you focus a package that still needs details, it fetches that package plus up to four more gaps further down the list. If more than four packages are fetched in one burst, Recent Operations briefly shows `loading details: n/m`.
+After the package list loads (startup or **f**), `debtui` rehydrates fresh disk-cache entries into memory. Stale details are refreshed by a short-lived helper (`debtui --refresh-cache`): **installed** packages whose cache is missing or ≥ **24 hours** first, then other packages past the **7-day** TTL, **5** names per chunk. GitHub-backed `show` calls are capped (~45/hour) via `~/.cache/debtui/refresh-state.json` (`next_eligible_unix`, live `pid`). The TUI respawns the next chunk when that file says it is safe. Focusing a package that still has no details may run one on-demand `show` for the right pane. If more than four packages are fetched in one on-demand burst, Recent Operations briefly shows `loading details: n/m`.
 
 **f** reloads that local catalog (30s cooldown; startup counts as a fetch). It does **not** run `deb-get update`. New packages published upstream appear in the list only after `sudo deb-get update` (or `sudo deb-get update --repos-only`) rewrites `/etc/deb-get/01-main.repo`; then restart debtui or press **f**.
 
@@ -119,7 +119,7 @@ After the package list loads (startup or **f**), `debtui` rehydrates fresh disk-
 - Only **installed** packages are considered for updates (deb-get list scope, not full-system apt).
 - A package has an update when `show` reports a non-empty **Published** version newer than **Installed** (`dpkg --compare-versions`), typically for `Updater: deb-get`. Empty Published means unknown, not “up to date.”
 - While loading details, if an update is discovered, Recent Operations may show a one-time hint: `updates are available. Press u to mark all updates`.
-- **`u`** re-fetches details for installed packages whose cache is **missing or ≥ 24 hours** old (chunks of 5; Esc cancels remaining fetches and keeps partial marks). It then marks every known update except packages already marked for removal. Marks show as **`[↑]`** and `marked for update: pkg`.
+- **`u`** marks every known update from the current cache except packages already marked for removal. Marks show as **`[↑]`** and `marked for update: pkg`. If installed details are still stale, the background helper is started (or already running).
 - **`c`** clears all marks (including updates). If updates are still known from the current session cache, the hint can appear again.
 - Known-update flags are **in-memory for the session only** (not stored as a separate cache flag).
 
@@ -133,8 +133,9 @@ All package operations are performed only when you explicitly press `Enter` (or 
 
 - **Location**: `~/.cache/debtui/` (or `$XDG_CACHE_HOME/debtui` if set)
 - **TTL**: Package details are considered fresh for **7 days** during normal browse/preload.
-- **Update scan (`u`)**: Uses a **24-hour** threshold for installed packages only; successful fetches refresh the same cache files (`cached_at`).
-- **Startup / fetch preload**: After listing packages, fresh cache files are loaded into memory; at most 5 missing/expired entries are fetched over the network. Further gaps load over time (on focus, 5 at a time) or when you run **`u`** for installed packages.
+- **Installed refresh**: The helper uses a **24-hour** threshold for installed packages; **u** only marks from cache. Successful `show`s refresh the same cache files (`cached_at`).
+- **Scheduler**: `refresh-state.json` and `refresh-state.lock` in the cache directory coordinate helper chunks (`pid`, `next_eligible_unix`, `generation`).
+- **Startup / fetch preload**: After listing packages, fresh cache files are loaded into memory. A background helper fills missing/expired details (installed first). Focus still fetches a small on-demand chunk if the right pane is empty.
 - **Automatic cleanup**: On startup and every list fetch (`f`), the app removes:
   - Entries older than 7 days
   - Entries for packages that no longer appear in the local catalog

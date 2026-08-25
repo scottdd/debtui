@@ -14,7 +14,7 @@ import "core:unicode/utf8"
 // Set while the RO panel is collecting a sudo password (status bar hint changes).
 password_entry_active := false
 
-DEBTUI_VERSION :: "0.3.3"
+DEBTUI_VERSION :: "0.4.0"
 
 // Global verbose flag controlled by --verbose / -v.
 // When false, we suppress the detailed diagnostic logging that was added
@@ -44,10 +44,9 @@ draw_frame_arena: mem.Arena
 // Marking (left list only):
 //   Space — not installed: toggle install mark;
 //           installed: clear update → mark remove → clear remove.
-//   u     — scan installed packages (cache missing/≥24h), mark known updates.
+//   u     — mark known updates from cache (helper refreshes stale details).
 //   c     — clear all marks; re-hint if session still knows about updates.
 //   Enter — apply pending installs/updates then removes (sudo via RO if needed).
-//   Esc   — cancel remaining work during a long update scan (partial marks kept).
 // Details pane follows left selection. Help (?): full right column height
 // (details + Recent Operations); RO is restored when help is dismissed.
 // ============================================================================
@@ -110,6 +109,11 @@ App :: struct {
 
     // When true, draw() skips ensure_selection_details (avoids re-entrant fetch).
     skip_details_ensure: bool,
+
+    // Last refresh-state.json generation applied into details_cache.
+    refresh_generation: i64,
+    refresh_notice_shown: bool,
+    refresh_idle_n: int, // throttle spawn checks on idle ticks
 }
 
 // --------------------------- List helpers ------------------------------------
@@ -1117,30 +1121,73 @@ refresh_data :: proc(app: ^App) -> bool {
     return true
 }
 
-// After the package list is known: rehydrate fresh disk-cache hits into memory,
-// then fetch at most DETAILS_FETCH_CHUNK missing/expired entries (from selection).
-// Further gaps are filled on demand when the user focuses a package still missing.
-preload_missing_details :: proc(app: ^App) {
-    if len(app.available) == 0 {
-        return
-    }
-
-    // Disk hits are cheap — load them all so cached packages scroll smoothly.
+// Re-read on-disk JSON into memory (helper may have refreshed files).
+rehydrate_details_from_disk :: proc(app: ^App) {
     for pkg in app.available {
-        if _, ok := app.details_cache[pkg]; ok do continue
         if details, ok := load_details_from_cache(pkg); ok {
             put_details_cache(&app.details_cache, pkg, details)
             note_package_update_status(app, pkg, details)
         }
     }
+}
 
-    start := app.left_selection
-    if start < 0 || start >= len(app.available) {
-        start = 0
+// After the package list is known: rehydrate disk-cache hits. Network `show`
+// for stale entries is the background helper (and on-demand for the focus).
+preload_missing_details :: proc(app: ^App) {
+    if len(app.available) == 0 {
+        return
     }
-    need := collect_details_to_fetch(app, start, DETAILS_FETCH_CHUNK)
-    defer delete(need)
-    fetch_details_chunk(app, need[:])
+    rehydrate_details_from_disk(app)
+    if st, ok := load_refresh_state(); ok {
+        app.refresh_generation = st.generation
+        free_refresh_state(&st)
+    }
+    if maybe_spawn_refresh_helper() {
+        maybe_note_refresh_started(app)
+    }
+}
+
+maybe_note_refresh_started :: proc(app: ^App) {
+    if app.refresh_notice_shown do return
+    for line in app.status_lines {
+        if strings.has_prefix(line, "refreshing package details") do return
+    }
+    append_status_line(app, "refreshing package details in background")
+    app.refresh_notice_shown = true
+    app.needs_redraw = true
+}
+
+// Reap helper, apply new JSON if generation advanced, maybe spawn next chunk.
+poll_background_refresh :: proc(app: ^App) {
+    reap_refresh_children()
+    helper_live := false
+    gen_changed := false
+    if st, ok := load_refresh_state(); ok {
+        if st.generation != app.refresh_generation {
+            rehydrate_details_from_disk(app)
+            app.refresh_generation = st.generation
+            app.needs_redraw = true
+            gen_changed = true
+        }
+        helper_live = refresh_pid_live(st.pid)
+        free_refresh_state(&st)
+    }
+    if helper_live {
+        return
+    }
+    // After a chunk finishes, start the next one immediately (installed pass).
+    // Otherwise only consider spawn a few times per second — count_stale
+    // stats every cache file.
+    if !gen_changed {
+        app.refresh_idle_n += 1
+        if app.refresh_idle_n < 15 {
+            return
+        }
+    }
+    app.refresh_idle_n = 0
+    if maybe_spawn_refresh_helper() {
+        maybe_note_refresh_started(app)
+    }
 }
 
 // Context-aware toggle:
@@ -1191,29 +1238,9 @@ clear_marks :: proc(app: ^App) {
     app.needs_redraw = true
 }
 
-// Drain non-blocking keys; true if Escape or Ctrl+C was pressed (cancel long op).
-poll_cancel_key :: proc() -> bool {
-    for {
-        key := read_key()
-        switch k in key {
-        case Timeout:
-            return false
-        case Special_Key:
-            if k == .Escape || k == .CtrlC {
-                return true
-            }
-        case rune:
-            // ignore
-        case Unknown_Escape:
-            // ignore
-        }
-    }
-}
-
-// `u`: refresh installed packages with missing/≥24h cache, then mark all known updates.
-// Progress in RO; Esc cancels remaining fetches but keeps marks already applied.
+// `u`: mark known updates from cache. Stale installed details are the helper's job.
 mark_all_updates :: proc(app: ^App) {
-    app.show_help = false // RO must be visible for progress / cancel feedback
+    app.show_help = false
 
     if len(app.installed) == 0 {
         clear_status_lines(app)
@@ -1222,79 +1249,22 @@ mark_all_updates :: proc(app: ^App) {
         return
     }
 
-    // Ensure installed packages with warm cache are loaded into memory for compare.
-    for pkg in app.installed {
-        if _, ok := app.details_cache[pkg]; ok do continue
-        if details, cached_at, ok := load_cached_details_meta(pkg); ok {
-            now := time.to_unix_seconds(time.now())
-            if now - cached_at < UPDATE_SCAN_MAX_AGE_SECONDS {
-                put_details_cache(&app.details_cache, pkg, details)
-                note_package_update_status(app, pkg, details)
-            }
-        }
-    }
+    rehydrate_details_from_disk(app)
 
-    // Packages that need a network re-fetch for the update scan
-    to_scan := make([dynamic]string, 0, len(app.installed))
-    defer delete(to_scan)
+    stale := 0
     for pkg in app.installed {
         if cache_stale_for_update_scan(pkg) {
-            append(&to_scan, pkg)
+            stale += 1
         } else if det, ok := app.details_cache[pkg]; ok {
             note_package_update_status(app, pkg, det)
-        } else if details, _, ok2 := load_cached_details_meta(pkg); ok2 {
-            put_details_cache(&app.details_cache, pkg, details)
-            note_package_update_status(app, pkg, details)
+        }
+    }
+    if stale > 0 {
+        if maybe_spawn_refresh_helper() {
+            maybe_note_refresh_started(app)
         }
     }
 
-    cancelled := false
-    if len(to_scan) > 0 {
-        append_status_line(app, fmt.tprintf("scanning 0 of %d for updates", len(to_scan)))
-        app.skip_details_ensure = true
-        draw(app)
-        app.skip_details_ensure = false
-
-        done := 0
-        for i := 0; i < len(to_scan); i += DETAILS_FETCH_CHUNK {
-            if poll_cancel_key() {
-                cancelled = true
-                break
-            }
-            end := min(i + DETAILS_FETCH_CHUNK, len(to_scan))
-            batch := to_scan[i:end]
-
-            // Drop any in-memory entry so apply_fetched_details will store fresh results
-            for pkg in batch {
-                if old, ok := app.details_cache[pkg]; ok {
-                    free_details(old)
-                    delete_key(&app.details_cache, pkg)
-                }
-            }
-
-            fetched := fetch_package_details_batch(batch)
-            apply_fetched_details(app, batch, fetched[:])
-            delete(fetched)
-            free_all(context.temp_allocator)
-
-            done = end
-            replace_last_status_line(app, fmt.tprintf("scanning %d of %d for updates", done, len(to_scan)))
-            app.skip_details_ensure = true
-            draw(app)
-            app.skip_details_ensure = false
-        }
-
-        // Remove scanning progress line
-        if len(app.status_lines) > 0 {
-            last := app.status_lines[len(app.status_lines) - 1]
-            if strings.has_prefix(last, "scanning ") {
-                delete(last)
-                pop(&app.status_lines)
-            }
-        }
-    }
-
-    // Mark all known updates (except pending remove)
     marked := 0
     for pkg in app.installed {
         if app.pending_remove[pkg] do continue
@@ -1311,19 +1281,19 @@ mark_all_updates :: proc(app: ^App) {
         }
     }
 
-    app.updates_hint_shown = true // don't re-nudge after explicit u
+    app.updates_hint_shown = true
 
     if marked == 0 {
-        // Keep any prior non-staging lines minimal
-        clear_status_lines(app)
-        if cancelled {
-            append_status_line(app, "update scan cancelled")
+        if stale > 0 {
+            append_status_line(app, "no updates to mark yet (details still refreshing)")
+        } else {
+            clear_status_lines(app)
+            append_status_line(app, "no updates to mark")
         }
-        append_status_line(app, "no updates to mark")
     } else {
         sync_pending_ops_list(app)
-        if cancelled {
-            append_status_line(app, "update scan cancelled (partial marks kept)")
+        if stale > 0 {
+            append_status_line(app, "refreshing remaining installed details in background")
         }
     }
     app.needs_redraw = true
@@ -1369,9 +1339,9 @@ draw_help_pane :: proc(x, y, width, height: int) {
         "",
         "Browse packages in the left list. Space toggles",
         "marks (press again to unmark). Installed:",
-        "clear update → remove → clear. u scans installed",
-        "packages for updates and marks them. Enter applies.",
-        "Quit with pending marks asks to apply first.",
+        "clear update → remove → clear. u marks known",
+        "updates; stale details refresh in the background.",
+        "Enter applies. Quit with pending marks asks first.",
         "",
         "Keys:",
         "  ↑↓ / j k     Move selection",
@@ -1379,8 +1349,7 @@ draw_help_pane :: proc(x, y, width, height: int) {
         "  Home / End   First / last package",
         "  Space        Toggle mark",
         "  Enter        Apply all marks",
-        "  u            Mark all updates (scan)",
-        "  Esc          Cancel update scan (keep marks)",
+        "  u            Mark known updates",
         "  c            Clear all marks",
         "  f            Fetch list (rate limited)",
         "  ?            Toggle this help",
@@ -1957,6 +1926,7 @@ print_exit_summary :: proc(app: ^App) {
 
 main :: proc() {
     // Handle --version and --verbose/-v early, before touching the terminal
+    run_helper := false
     for arg in os.args[1:] {
         if arg == "--version" {
             fmt.printf("debtui %s\n", DEBTUI_VERSION)
@@ -1965,6 +1935,12 @@ main :: proc() {
         if arg == "--verbose" || arg == "-v" {
             verbose = true
         }
+        if arg == "--refresh-cache" {
+            run_helper = true
+        }
+    }
+    if run_helper {
+        os.exit(run_refresh_helper())
     }
 
     if !init_terminal() {
@@ -2016,6 +1992,7 @@ main :: proc() {
 
         // Timeout means no key was available this tick (our VTIME in raw mode)
         if _, is_timeout := key.(Timeout); is_timeout {
+            poll_background_refresh(&app)
             if app.needs_redraw {
                 draw(&app)
                 app.needs_redraw = false

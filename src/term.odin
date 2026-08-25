@@ -16,7 +16,12 @@ foreign import libc_sys "system:c"
 
 foreign libc_sys {
     ioctl :: proc(fd: c.int, request: c.ulong, argp: rawptr) -> c.int ---
+    flock :: proc(fd: c.int, operation: c.int) -> c.int ---
 }
+
+LOCK_EX :: 2
+LOCK_NB :: 4
+LOCK_UN :: 8
 
 // ============================================================================
 // Terminal control - raw mode, alternate screen, ANSI helpers

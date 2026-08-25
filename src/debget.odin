@@ -149,9 +149,13 @@ sudo_cache_credentials :: proc(password: string) -> bool {
     return libc.system(ccmd) == 0
 }
 
+// Set by run_debget when the captured output mentions GitHub's rate-limit text.
+debget_saw_rate_limit := false
+
 // Run a deb-get command and return (combined_output, success).
 // Caller owns `output` and must `delete(output)` when non-empty.
 run_debget :: proc(args: ..string) -> (output: string, ok: bool) {
+    debget_saw_rate_limit = false
     if len(args) == 0 {
         return "", false
     }
@@ -190,6 +194,8 @@ run_debget :: proc(args: ..string) -> (output: string, ok: bool) {
     } else {
         output = strings.clone(fmt.tprintf("(failed to read command output from %s)", tmpfile))
     }
+
+    debget_saw_rate_limit = strings.contains(output, "API rate limit exceeded")
 
     // libc.system returns the raw status (shifted). 0 usually means success.
     ok = (ret == 0)
@@ -733,6 +739,10 @@ cleanup_persistent_cache :: proc(available: []string) {
         if strings.has_suffix(name, ".tmp") {
             log_cache_error("removing stray .tmp file from previous atomic write", full_path)
             os.remove(full_path)
+            continue
+        }
+
+        if name == REFRESH_STATE_NAME || name == REFRESH_LOCK_NAME {
             continue
         }
 
