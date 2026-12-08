@@ -1,6 +1,25 @@
 # debtui
 
-A terminal user interface (TUI) front-end for [deb-get](https://github.com/wimpysworld/deb-get).
+A keyboard-driven terminal front-end for [deb-get](https://github.com/wimpysworld/deb-get). Browse every package deb-get offers, mark installs, updates and removals, then apply them all at once instead of typing one `deb-get` command per package.
+
+## Install
+
+debtui is built from source (Linux only); there are no prebuilt binaries. **Build from source only. Do not run prebuilt binaries from untrusted sources.** debtui runs `deb-get install` and `deb-get remove` (with `sudo` when needed) on your machine, so read the source before you run it.
+
+```bash
+git clone https://github.com/scottdd/debtui.git
+cd debtui
+./build.sh
+./debtui
+```
+
+You need:
+
+- The [Odin compiler](https://odin-lang.org/docs/install/) (the tested version is pinned in [DEVELOPERS.md](DEVELOPERS.md)) and `clang`, which Odin uses to link.
+- [deb-get](https://github.com/wimpysworld/deb-get), `dpkg` and `sudo` on your `$PATH`.
+- A terminal with ANSI escape codes and the alternate screen buffer.
+
+No other libraries are used. Without the script, run `odin build src -out:debtui -o:speed`, or `odin run src` to build and start in one step.
 
 ## Features
 
@@ -15,40 +34,11 @@ A terminal user interface (TUI) front-end for [deb-get](https://github.com/wimpy
 - In-app help (`?`) uses the full right column (details + Recent Operations); RO returns when help is closed
 - Quit with pending marks prompts to apply them first (timeout defaults to leave pending)
 
-## Background
+## Usage
 
-This application is clanker code. I am learning Odin, and plan to build a fleet of TUI apps. I chose this as my first project because deb-get could do the hard work and I could learn some of the tricks of the Odin trade. This tool scratches an itch I had using deb-get, and I hope it helps you, too. 
+Start `./debtui`, move with the arrow keys, mark packages with `Space`, and press `Enter` to apply the marks. `q` quits; with marks pending it asks first (10 s, default is No).
 
-## Prerequisites
-
-- **Linux** (termios / ANSI alternate screen)
-- [Odin compiler](https://odin-lang.org/docs/install/)
-- [deb-get](https://github.com/wimpysworld/deb-get) installed and available in `$PATH`
-- **`dpkg`** (for version compares when detecting package updates; standard on Debian/Ubuntu)
-- A modern terminal that supports ANSI escape codes and the alternate screen buffer
-
-## Build & Run
-
-**Build from source only.** Do not run prebuilt binaries from untrusted sources.
-
-```bash
-# Build
-odin build src -out:debtui -o:speed
-
-# Or with the project script (enables -vet)
-./build.sh
-
-# Run
-./debtui
-```
-
-Or run directly:
-
-```bash
-odin run src
-```
-
-### CLI Flags
+### Command-line flags
 
 | Flag           | Description                                      |
 |----------------|--------------------------------------------------|
@@ -56,16 +46,9 @@ odin run src
 | `--verbose`, `-v` | Enable detailed diagnostic logging (useful when reporting bugs) |
 | `--refresh-cache` | Run one background details-refresh chunk and exit (used internally; safe to invoke from cron) |
 
-Example:
+### Key bindings
 
-```bash
-./debtui --version
-./debtui --verbose     # or -v
-```
-
-## Key Bindings
-
-### Navigation
+#### Navigation
 | Key           | Action                                      |
 |---------------|---------------------------------------------|
 | `↑` / `k`     | Move selection up                           |
@@ -73,7 +56,7 @@ Example:
 | `PgUp` / `PgDn` | Scroll by page                            |
 | `Home` / `End`  | Jump to first / last item                 |
 
-### Marking & Actions
+#### Marking & Actions
 | Key     | Action                                           |
 |---------|--------------------------------------------------|
 | `Space` | **Toggle mark** — not installed: install (press again to unmark); installed: clear update → remove → clear |
@@ -81,7 +64,7 @@ Example:
 | `u`     | Mark known updates from cache (stale details refresh in the background) |
 | `c`     | Clear all pending marks                          |
 
-### Other
+#### Other
 | Key       | Action                                   |
 |-----------|------------------------------------------|
 | `f`       | Reload deb-get’s local package list (30s cooldown; does not run `deb-get update`) |
@@ -89,6 +72,15 @@ Example:
 | `q` / `Q` | Quit (if marks are pending, prompt to apply first) |
 | `Ctrl+C`  | Quit (same as `q`)                       |
 | `Ctrl+R`  | Same as `f` (fetch, rate limited)        |
+
+## Known limits
+
+- Linux only (termios and an ANSI terminal).
+- Needs `deb-get`; if it is missing or fails, the list is empty and Recent Operations shows `Failed to query deb-get`.
+- It lists deb-get's **local** catalog. New upstream packages appear only after `sudo deb-get update`, then press `f`.
+- Update detection covers installed deb-get packages whose `show` output reports a `Published` version; an empty `Published` means unknown, not up to date.
+- GitHub-backed `deb-get show` calls from the background helper are capped at about 45 per hour to stay under GitHub's rate limit.
+- Unknown command-line flags are ignored, and there is no `--help`.
 
 ## Interface
 
@@ -143,6 +135,10 @@ All package operations are performed only when you explicitly press `Enter` (or 
 
 This caching makes browsing large lists of packages much faster after the first run as gaps load over time / on focus / via `u`.
 
+## Background
+
+This application is clanker code. I am learning Odin, and plan to build a fleet of TUI apps. I chose this as my first project because deb-get could do the hard work and I could learn some of the tricks of the Odin trade. This tool scratches an itch I had using deb-get, and I hope it helps you, too. 
+
 ## License
 
 This project is released into the public domain under the [Unlicense](LICENSE).
@@ -151,10 +147,11 @@ This project is released into the public domain under the [Unlicense](LICENSE).
 
 [ScottDD](https://github.com/scottdd)
 
-**Repository:** https://github.com/scottdd/debtui
-
 ## Contributing
 
 Bug reports and pull requests are welcome. Please try to keep the interface simple and keyboard-driven.
 
-See [CHANGELOG.md](CHANGELOG.md) for version history.
+## More
+
+- [CHANGELOG.md](CHANGELOG.md) for version history.
+- [DEVELOPERS.md](DEVELOPERS.md) for layout, build, tests, the pinned Odin toolchain and releases.

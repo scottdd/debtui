@@ -5,9 +5,17 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## Unreleased
 
-## [0.4.0] - 2026-08-24
+### Added
+
+- `DEVELOPERS.md`: layout, build, tests, release steps, the pinned Odin toolchain with its SHA-256, and the offline rebuild command.
+
+### Changed
+
+- README: install and the trust warning now come first, plus a known-limits section; developer material moved to `DEVELOPERS.md`.
+
+## 0.4.0 (2026-08-24)
 
 ### Added
 
@@ -24,7 +32,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   installed details are still stale (no blocking scan).
 - Version **0.4.0**.
 
-## [0.3.3] - 2026-08-16
+## 0.3.3 (2026-08-16)
 
 ### Fixed
 
@@ -41,7 +49,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Version **0.3.3**.
 
-## [0.3.2] - 2026-08-05
+## 0.3.2 (2026-08-05)
 
 ### Fixed
 
@@ -58,7 +66,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Panel headers underlined; app title **debtui** is bold.
 - Version **0.3.2**.
 
-## [0.3.1] - 2026-08-04
+## 0.3.1 (2026-08-04)
 
 ### Added
 
@@ -71,7 +79,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Removed unused full-screen process-result helper (output lives in Recent Operations).
 - Version **0.3.1**.
 
-## [0.3.0] - 2026-08-04
+## 0.3.0 (2026-08-04)
 
 ### Added
 
@@ -90,7 +98,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Recent Operations staging order: updates, then installs, then removes.
 - README documents updates workflow, markers, and cache behavior; version **0.3.0**.
 
-## [0.2.0] - 2026-08-04
+## 0.2.0 (2026-08-04)
 
 ### Added
 
@@ -107,18 +115,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - UX polish and safer operations around apply and terminal handling.
 - Version **0.2.0**.
 
-## [0.1.0] - earlier
+## 0.1.0 (earlier)
 
 ### Added
 
 - Initial TUI for deb-get: available package list, package details pane, install/remove via deb-get.
 - On-disk package details cache under `~/.cache/debtui/` with cleanup of stale/unknown packages.
 - Basic keyboard navigation and marking workflow (evolved through early commits).
-
-[Unreleased]: https://github.com/scottdd/debtui/compare/main...HEAD
-[0.4.0]: https://github.com/scottdd/debtui/commits/main
-[0.3.3]: https://github.com/scottdd/debtui/commits/main
-[0.3.2]: https://github.com/scottdd/debtui/commits/main
-[0.3.1]: https://github.com/scottdd/debtui/commits/main
-[0.3.0]: https://github.com/scottdd/debtui/commits/main
-[0.2.0]: https://github.com/scottdd/debtui/commits/main
