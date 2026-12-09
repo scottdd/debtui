@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - README: install and the trust warning now come first, plus a known-limits section; developer material moved to `DEVELOPERS.md`.
+- `DEVELOPERS.md`: records the verified build on Linux Mint 22.3 with real clang 18.1.3, and that a failing `sudo` shim breaks `deb-get`.
 
 ## 0.4.0 (2026-08-24)
 

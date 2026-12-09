@@ -34,7 +34,12 @@ Runtime tools are called from `$PATH` through `libc.system`; their versions are 
 
 This is the newest Odin release not after the last source change (2026-08-24). The author's own compiler version was not recorded, so it is the version verified to build and pass the tests, not necessarily the one used in development. The SHA-256 matches the digest GitHub shows for the release asset; Odin publishes no separate checksum file.
 
-Odin links with `clang`, which must be on `$PATH`. The pinned build above was verified with `gcc` standing in as `clang` (a symlink), because the test machine had no clang.
+Odin links with `clang`, which must be on `$PATH`. Verified builds of this pinned release:
+
+- Debian 13 (box): `gcc` standing in as `clang` (a symlink), because that machine had no clang.
+- Linux Mint 22.3 (super2), 2026-12-08: real clang 18.1.3. Clean build with `-vet`, 5/5 unit tests, `--version`, the offline rebuild, and pty smoke runs against both a stub and the real `deb-get` (list, details and `--refresh-cache` only).
+
+`deb-get` itself runs `sudo true` when it starts, to see whether it can elevate. With a `sudo` on `$PATH` that always fails, the `--refresh-cache` helper wrote no details on Mint 22.3.
 
 Keep a local copy of the archive. Before moving to a newer Odin, wait a week or two after its release, then rebuild, run the tests and smoke test below, and update this table in the same change.
 
