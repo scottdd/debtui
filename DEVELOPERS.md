@@ -57,8 +57,8 @@ With the archive already downloaded, no network is needed:
 
 ```bash
 echo "d858c0a182bb28d7b04b04dbb8aed592a9c96c84e4400ee917c74b45848a4d87  odin-linux-amd64-dev-2026-08.tar.gz" | sha256sum -c -
-mkdir -p ~/odin && tar xzf odin-linux-amd64-dev-2026-08.tar.gz -C ~/odin
-PATH="$HOME/odin/odin-linux-amd64-nightly+2026-08-06:$PATH" ./build.sh
+mkdir -p ~/apps/odin && tar xzf odin-linux-amd64-dev-2026-08.tar.gz -C ~/apps/odin
+PATH="$HOME/apps/odin/odin-linux-amd64-nightly+2026-08-06:$PATH" ./build.sh
 ```
 
 ## Tests
